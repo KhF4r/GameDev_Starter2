@@ -32,6 +32,7 @@ const SIGNPOST_POS: (i32, i32) = (112, 75);
 const BRIDGE_LANDING_X: f32 = (RIVER_COLUMN as f32 - 1.0) * 16.0;
 const BRIDGE_Y: f32 = BRIDGE_ROW as f32 * 16.0;
 const START: Vec2 = Vec2 { x: 32.0, y: 112.0 };
+const TORCH_RADIUS: f32 = 40.0; // [Farras F4] radius cahaya obor (px)
 const MOSS_MONSTER_POSITIONS: [(i32, i32); 3] = [(64, 144), (256, 112), (288, 176)];
 const PICKUP_POSITIONS: [(f32, f32); VECTOR_ITEMS.len()] =
     [(48.0, 96.0), (96.0, 112.0), (128.0, 128.0), (160.0, 112.0)];
@@ -104,6 +105,10 @@ pub struct GameEngine {
     bridge_open: bool,
     bridge_build_tick: i32,
     fall_count: u32,    // Untuk menghitung berapa kali pemain jatuh ke sungai
+    // [Farras F4] intermission & obor
+    darkness: f32,                  // 0.0 terang ... 1.0 gelap penuh di luar radius obor
+    debug_light: bool,              // tombol debug L: matikan gelap
+    cam_override: Option<(f32, f32)>, // kamera manual (panning); None = mengikuti pemain
 }
 
 #[wasm_bindgen]
@@ -126,6 +131,9 @@ impl GameEngine {
             bridge_open,
             bridge_build_tick: if bridge_open { BRIDGE_BUILT_TICK } else { 0 },
             fall_count: 0,
+            darkness: 0.0,
+            debug_light: false,
+            cam_override: None,
         };
         if !engine.player_pos.x.is_finite() 
             || !engine.player_pos.y.is_finite()
@@ -431,6 +439,7 @@ impl GameEngine {
                 self.draw_rect(x + 6, y + 6, 4, 4, [248, 219, 128, 255]);
             }
         }
+        self.apply_darkness(camera_x, camera_y); // [Farras F4] gelap di luar radius obor; pemain digambar sesudahnya
         let x = self.player_pos.x as i32 - camera_x;
         let y = self.player_pos.y as i32 - camera_y;
         if self.sprites_enabled {
@@ -440,12 +449,23 @@ impl GameEngine {
         }
     }
 
-    fn camera(&self) -> (i32, i32) {
+    /// Kamera yang mengikuti pemain (perilaku asli starter).
+    fn follow_camera(&self) -> (i32, i32) {
         let x = (self.player_pos.x as i32 + 8 - WIDTH as i32 / 2)
             .clamp(0, (MAP_COLUMNS * 16).saturating_sub(WIDTH) as i32);
         let y = (self.player_pos.y as i32 + 8 - HEIGHT as i32 / 2)
             .clamp(0, (MAP_ROWS * 16).saturating_sub(HEIGHT) as i32);
         (x, y)
+    }
+
+    /// [Farras F4] Kamera yang dipakai render: override panning jika ada, jika tidak mengikuti pemain.
+    fn camera(&self) -> (i32, i32) {
+        if let Some((x, y)) = self.cam_override {
+            let max_x = (MAP_COLUMNS * 16).saturating_sub(WIDTH) as f32;
+            let max_y = (MAP_ROWS * 16).saturating_sub(HEIGHT) as f32;
+            return (x.clamp(0.0, max_x) as i32, y.clamp(0.0, max_y) as i32);
+        }
+        self.follow_camera()
     }
 }
 
@@ -469,6 +489,145 @@ impl GameEngine {
         self.player_pos = START;
         self.player_vel = Vec2::new(0.0, 0.0);
         self.fall_count += 1;
+    }
+}
+
+// ===================== [Farras F4] Intermission, kamera panning, dan obor =====================
+#[wasm_bindgen]
+impl GameEngine {
+    // 0.0 = terang penuh ... 1.0 = gelap penuh (hanya radius obor yang terang).
+    pub fn set_darkness(&mut self, d: f32) {
+        self.darkness = d.clamp(0.0, 1.0);
+    }
+
+    // Tombol debug (L): matikan/nyalakan gelap. true = gelap sedang dimatikan.
+    pub fn toggle_debug_light(&mut self) -> bool {
+        self.debug_light = !self.debug_light;
+        self.debug_light
+    }
+
+    // Kamera manual (piksel dunia, pojok kiri atas viewport). Dijepit ke batas peta.
+    pub fn set_camera(&mut self, x: f32, y: f32) {
+        self.cam_override = Some((x, y));
+    }
+
+    // Kembali ke kamera yang mengikuti pemain.
+    pub fn clear_camera(&mut self) {
+        self.cam_override = None;
+    }
+
+    pub fn follow_camera_x(&self) -> f32 {
+        self.follow_camera().0 as f32
+    }
+
+    pub fn follow_camera_y(&self) -> f32 {
+        self.follow_camera().1 as f32
+    }
+
+    pub fn camera_max_x(&self) -> f32 {
+        (MAP_COLUMNS * 16).saturating_sub(WIDTH) as f32
+    }
+
+    pub fn camera_max_y(&self) -> f32 {
+        (MAP_ROWS * 16).saturating_sub(HEIGHT) as f32
+    }
+
+    // Gambar ulang tanpa menggerakkan apa pun (dipakai saat intermission/hasil).
+    pub fn redraw(&mut self) {
+        self.render();
+    }
+
+    /// Ronde baru: pemain kembali ke START, kamera dan gelap direset.
+    // Inventori, status jembatan, dan jumlah jatuh tetap (progres dari database).
+    pub fn reset_round(&mut self) {
+        self.player_pos = START;
+        self.player_vel = Vec2::new(0.0, 0.0);
+        self.input_mask = 0;
+        self.darkness = 0.0;
+        self.cam_override = None;
+        self.render();
+    }
+}
+
+impl GameEngine {
+    /// Redupkan piksel menurut jaraknya dari pusat obor (pusat pemain di layar):
+    /// lit = 1 - d / R (dijepit 0..1), faktor f = 1 - darkness * (1 - lit).
+    fn apply_darkness(&mut self, camera_x: i32, camera_y: i32) {
+        if self.debug_light || self.darkness <= 0.0 {
+            return;
+        }
+        let cx = self.player_pos.x + 8.0 - camera_x as f32;
+        let cy = self.player_pos.y + 8.0 - camera_y as f32;
+        for y in 0..HEIGHT {
+            for x in 0..WIDTH {
+                let d = (x as f32 - cx).hypot(y as f32 - cy);
+                let lit = (1.0 - d / TORCH_RADIUS).clamp(0.0, 1.0);
+                let f = 1.0 - self.darkness * (1.0 - lit);
+                let i = (y * WIDTH + x) * 4;
+                for k in 0..3 {
+                    self.buffer[i + k] = (self.buffer[i + k] as f32 * f) as u8;
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod intermission_tests {
+    use super::*;
+
+    fn rgb(e: &GameEngine, x: usize, y: usize) -> [u8; 3] {
+        let i = (y * WIDTH + x) * 4;
+        [e.buffer[i], e.buffer[i + 1], e.buffer[i + 2]]
+    }
+
+    #[test]
+    fn camera_override_pans_clamps_and_can_be_cleared() {
+        let mut e = GameEngine::new(START.x, START.y, None);
+        let follow = e.camera();
+        e.set_camera(9999.0, 9999.0);
+        assert_eq!(e.camera(), (e.camera_max_x() as i32, e.camera_max_y() as i32));
+        e.set_camera(-50.0, -50.0);
+        assert_eq!(e.camera(), (0, 0));
+        e.clear_camera();
+        assert_eq!(e.camera(), follow);
+    }
+
+    #[test]
+    fn darkness_keeps_the_torch_circle_and_blackens_far_pixels() {
+        let mut lit = GameEngine::new(START.x, START.y, None);
+        lit.redraw();
+        let (cam_x, cam_y) = lit.camera();
+        let (cx, cy) = (
+            (START.x + 8.0) as i32 - cam_x,
+            (START.y + 8.0) as i32 - cam_y,
+        );
+        let mut dark = GameEngine::new(START.x, START.y, None);
+        dark.set_darkness(1.0);
+        dark.redraw();
+        assert_eq!(rgb(&dark, cx as usize, cy as usize), rgb(&lit, cx as usize, cy as usize));
+        assert_eq!(rgb(&dark, WIDTH - 2, 2), [0, 0, 0]);
+        // tombol debug mematikan gelap
+        assert!(dark.toggle_debug_light());
+        dark.redraw();
+        assert_eq!(dark.buffer, lit.buffer);
+    }
+
+    #[test]
+    fn reset_round_returns_to_start_but_keeps_progress() {
+        let mut e = GameEngine::new(200.0, 112.0, Some(true));
+        e.load_inventory(&[0, 1]);
+        let mask = e.inventory_mask();
+        e.set_camera(100.0, 50.0);
+        e.set_darkness(0.8);
+        e.fall_count = 2;
+        e.reset_round();
+        assert_eq!((e.player_pos.x, e.player_pos.y), (START.x, START.y));
+        assert_eq!(e.inventory_mask(), mask);
+        assert!(e.bridge_open());
+        assert_eq!(e.get_fall_count(), 2);
+        assert_eq!(e.camera(), e.follow_camera());
+        assert_eq!(e.darkness, 0.0);
     }
 }
 
