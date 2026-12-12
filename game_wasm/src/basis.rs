@@ -10,7 +10,7 @@ pub fn spans_plane(a: Vec2, b: Vec2) -> bool {
     determinant(a, b).abs() > 1e-6
 }
 
-/// Koordinat target dalam basis terurut (a, b).
+/// Koordinat target dalam basis terurut (a, b) - Todo3
 pub fn coordinates_in_basis(a: Vec2, b: Vec2, target: Vec2) -> Option<Vec2> {
     if !spans_plane(a, b) {
         return None;
