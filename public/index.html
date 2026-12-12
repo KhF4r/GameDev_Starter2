@@ -45,6 +45,11 @@
     #basis-plot { display: block; width: 100%; height: clamp(110px, 23dvh, 196px); background: #171925; }
     #basis-preview figcaption { margin-top: 5px; line-height: 1.5; }
     #bridge-dialog .cancel { background: #414868; color: #fff; }
+    #result { position: absolute; inset: 4px; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 10px; padding: 16px; background: #11131ccc; border-radius: 8px; text-align: center; }
+    #result[hidden] { display: none; }
+    #result h2 { margin: 0; color: #e0af68; }
+    #result p { margin: 0; color: #fff; }
+    #btn-again { padding: 8px 14px; border: 0; border-radius: 4px; background: #7aa2f7; color: #1a1b26; font: inherit; font-weight: bold; cursor: pointer; }
   </style>
 </head>
 <body>
@@ -69,6 +74,11 @@
   <div class="screen">
     <div class="game-view">
       <canvas id="gba" width="240" height="160"></canvas>
+      <div id="result" hidden>
+        <h2 id="result-title"></h2>
+        <p id="result-text"></p>
+        <button id="btn-again" type="button">Main lagi</button>
+      </div>
       <p id="sign-hint" aria-live="polite" hidden><strong id="sign-title">JTK POLBAN 2026 - MR</strong><br><span id="sign-message"></span></p>
     </div>
     <p id="hud">Login untuk mulai bermain.</p>
@@ -109,6 +119,7 @@
 
   <script type="module">
     import { drawVectorPreview } from './vector-preview.js';
+    import { Round, PHASE } from './round.js';
 
     const loginForm = document.getElementById('login-form');
     const loginBox = document.getElementById('login-box');
@@ -133,18 +144,13 @@
     const basisC2 = document.getElementById('basis-c2');
     const basisFeedback = document.getElementById('basis-feedback');
     const solveBtn = document.getElementById('btn-bridge-solve');
+    const resultEl = document.getElementById('result');
+    const resultTitle = document.getElementById('result-title');
+    const resultText = document.getElementById('result-text');
+    const againBtn = document.getElementById('btn-again');
 
     let engine = null;
-
-        // [R5] Efek obor: terang dulu (hafalkan peta), lalu memudar ke gelap
-    const BRIGHT_MS = 30000;   // lama terang penuh (boleh disetel)
-    const FADE_MS = 4000;      // lama transisi terang -> gelap
-    let darkStart = 0;
-    function darknessAt(elapsedMs) {
-      if (elapsedMs < BRIGHT_MS) return 0;
-      return Math.min(1, (elapsedMs - BRIGHT_MS) / FADE_MS);
-    }
-
+    let round = null; // [Farras F4] fase ronde: intro panning -> obor -> main -> hasil
     const spritePreference = 'vector-valley-sprint02-sprites';
     let spritesEnabled = false;
     try {
@@ -167,6 +173,32 @@
         // Keep the selected mode for this page.
       }
     });
+    // ---- [Farras F4] layar hasil, timer, dan kontrol intermission
+    const fmtTime = (ms) => {
+      const s = Math.ceil(ms / 1000);
+      return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+    };
+    function showResult() {
+      const r = round.result;
+      resultTitle.textContent = r.won ? 'Selamat! Pintu keluar tercapai' : 'Waktu habis';
+      resultText.textContent = r.won
+        ? `Waktu: ${(r.timeMs / 1000).toFixed(1)} detik · Jatuh ke sungai: ${r.falls}x`
+        : `Jatuh ke sungai: ${r.falls}x. Coba lagi!`;
+      resultEl.hidden = false;
+    }
+    againBtn.addEventListener('click', () => {
+      resultEl.hidden = true;
+      round.start(performance.now());
+    });
+    window.addEventListener('keydown', (e) => {
+      if (!engine || !round || bridgeDialog.open) return;
+      if ((e.code === 'Space' || e.code === 'Enter') && round.phase === PHASE.INTRO) {
+        e.preventDefault();
+        round.skipIntro(performance.now());
+      }
+      if (e.code === 'KeyL' && !e.repeat) engine.toggle_debug_light(); // debug: matikan gelap untuk tangkapan layar
+    });
+    document.getElementById('gba').addEventListener('click', () => round?.skipIntro(performance.now()));
     let animId = null;
     let mask = 0;
     let inventoryMask = -1;
@@ -180,7 +212,6 @@
 
     window.addEventListener('keydown', (e) => {
       if (!engine || bridgeDialog.open) return;
-      if (e.code === 'KeyL' && !e.repeat) engine.toggle_debug_light();
       if (keys[e.code]) {
         e.preventDefault();
         mask |= keys[e.code];
@@ -310,17 +341,18 @@
           module_or_path: new URL('./pkg/game_wasm_bg.wasm?v=sprint02-starter', import.meta.url),
         });
         engine = new wasmMod.GameEngine(data.pos_x, data.pos_y, data.bridge_open);
-        if (typeof engine.set_sprites_enabled !== 'function' || typeof engine.near_signpost !== 'function') {
+        if (typeof engine.set_sprites_enabled !== 'function' || typeof engine.near_signpost !== 'function' || typeof engine.set_camera !== 'function') {
           engine.free();
           engine = null;
           loginErr.textContent = 'Paket WASM lama terdeteksi. Build ulang WASM dari paket Sprint 2, lalu muat ulang halaman.';
           return;
         }
         engine.load_inventory(Uint8Array.from(data.vector_ids));
-                darkStart = performance.now();
-        engine.set_darkness(0);
         inventoryMask = -1;
         refreshInventory();
+        round = new Round(engine);
+        round.start(performance.now());
+        resultEl.hidden = true;
         const userId = data.user_id;
         upassInput.value = '';
         saveMsgEl.textContent = '';
@@ -335,11 +367,7 @@
 
         function loop() {
           try {
-            if (!bridgeDialog.open) {
-              engine.set_input(mask);
-              engine.set_darkness(darknessAt(performance.now() - darkStart));
-              engine.update();
-            }
+            const phase = round.tick(performance.now(), mask, bridgeDialog.open);
             refreshInventory();
             bridgeBtn.hidden = engine.bridge_open() || !engine.near_bridge();
             const showSign = engine.near_signpost();
@@ -353,10 +381,15 @@
             const px = new Uint8ClampedArray(wasm.memory.buffer, engine.get_buffer_ptr(), 240 * 160 * 4);
             ctx.putImageData(new ImageData(px, 240, 160), 0, 0);
             const posText = `(${engine.get_pos_x().toFixed(1)}, ${engine.get_pos_y().toFixed(1)})`;
-            statusEl.textContent = `Lantai 2 · Jembatan Vektor | Posisi: ${posText}`;
-            hudEl.textContent = engine.bridge_open()
+            statusEl.textContent = `Lantai 2 · Jembatan Vektor | Posisi: ${posText} | Jatuh: ${engine.get_fall_count()}x`;
+            const hint = engine.bridge_open()
               ? 'Jembatan terbuka. Seberangi sungai dan simpan progres di seberang.'
               : 'Pungut item vektor kuning dan pecahkan puzzle jembatan.';
+            if (phase === PHASE.INTRO) hudEl.textContent = 'Perhatikan peta: kamera menyapu dari titik awal ke pintu keluar. (Spasi / klik = lewati)';
+            else if (phase === PHASE.FADE) hudEl.textContent = 'Obor dinyalakan...';
+            else if (phase === PHASE.PLAY) hudEl.textContent = `⏱ ${fmtTime(round.timeLeftMs)} | ${hint}`;
+            else hudEl.textContent = 'Ronde selesai.';
+            if ((phase === PHASE.WON || phase === PHASE.LOST) && resultEl.hidden) showResult();
             animId = requestAnimationFrame(loop);
           } catch (err) {
             hudEl.style.color = '#f7768e';
@@ -394,6 +427,8 @@
         if (resp.status === 401) {
           cancelAnimationFrame(animId);
           engine = null;
+          round = null;
+          resultEl.hidden = true;
           mask = 0;
           bridgeDialog.close();
           bridgeBtn.hidden = true;
