@@ -449,7 +449,7 @@ impl GameEngine {
         }
     }
 
-    /// Kamera yang mengikuti pemain (perilaku asli starter).
+    // Kamera yang mengikuti pemain (perilaku asli starter).
     fn follow_camera(&self) -> (i32, i32) {
         let x = (self.player_pos.x as i32 + 8 - WIDTH as i32 / 2)
             .clamp(0, (MAP_COLUMNS * 16).saturating_sub(WIDTH) as i32);
@@ -458,7 +458,7 @@ impl GameEngine {
         (x, y)
     }
 
-    /// [Farras F4] Kamera yang dipakai render: override panning jika ada, jika tidak mengikuti pemain.
+    // [Farras F4] Kamera yang dipakai render: override panning jika ada, jika tidak mengikuti pemain.
     fn camera(&self) -> (i32, i32) {
         if let Some((x, y)) = self.cam_override {
             let max_x = (MAP_COLUMNS * 16).saturating_sub(WIDTH) as f32;
@@ -550,8 +550,8 @@ impl GameEngine {
 }
 
 impl GameEngine {
-    /// Redupkan piksel menurut jaraknya dari pusat obor (pusat pemain di layar):
-    /// lit = 1 - d / R (dijepit 0..1), faktor f = 1 - darkness * (1 - lit).
+    // Redupkan piksel menurut jaraknya dari pusat obor (pusat pemain di layar):
+    // lit = 1 - d / R (dijepit 0..1), faktor f = 1 - darkness * (1 - lit).
     fn apply_darkness(&mut self, camera_x: i32, camera_y: i32) {
         if self.debug_light || self.darkness <= 0.0 {
             return;
