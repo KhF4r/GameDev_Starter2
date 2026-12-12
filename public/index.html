@@ -135,6 +135,16 @@
     const solveBtn = document.getElementById('btn-bridge-solve');
 
     let engine = null;
+
+        // [R5] Efek obor: terang dulu (hafalkan peta), lalu memudar ke gelap
+    const BRIGHT_MS = 30000;   // lama terang penuh (boleh disetel)
+    const FADE_MS = 4000;      // lama transisi terang -> gelap
+    let darkStart = 0;
+    function darknessAt(elapsedMs) {
+      if (elapsedMs < BRIGHT_MS) return 0;
+      return Math.min(1, (elapsedMs - BRIGHT_MS) / FADE_MS);
+    }
+
     const spritePreference = 'vector-valley-sprint02-sprites';
     let spritesEnabled = false;
     try {
@@ -170,6 +180,7 @@
 
     window.addEventListener('keydown', (e) => {
       if (!engine || bridgeDialog.open) return;
+      if (e.code === 'KeyL' && !e.repeat) engine.toggle_debug_light();
       if (keys[e.code]) {
         e.preventDefault();
         mask |= keys[e.code];
@@ -306,6 +317,8 @@
           return;
         }
         engine.load_inventory(Uint8Array.from(data.vector_ids));
+                darkStart = performance.now();
+        engine.set_darkness(0);
         inventoryMask = -1;
         refreshInventory();
         const userId = data.user_id;
@@ -324,6 +337,7 @@
           try {
             if (!bridgeDialog.open) {
               engine.set_input(mask);
+              engine.set_darkness(darknessAt(performance.now() - darkStart));
               engine.update();
             }
             refreshInventory();
