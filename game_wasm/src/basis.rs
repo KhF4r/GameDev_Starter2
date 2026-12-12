@@ -1,18 +1,25 @@
 use crate::linalg::Vec2;
 
-/// Matriks 2×2 dengan vektor a dan b sebagai kolom.
-pub fn determinant(_a: Vec2, _b: Vec2) -> f32 {
-    todo!("Hitung determinan matriks dengan a dan b sebagai kolom")
+/// Matriks 2×2 dengan vektor a dan b sebagai kolom - Todo1
+pub fn determinant(a: Vec2, b: Vec2) -> f32 {
+    a.x * b.y - a.y * b.x
 }
 
-/// Dua kolom membentang R² jika determinannya tidak mendekati nol.
-pub fn spans_plane(_a: Vec2, _b: Vec2) -> bool {
-    todo!("Periksa apakah nilai mutlak determinan lebih besar dari 1e-6")
+/// Dua kolom membentang R² jika determinannya tidak mendekati nol - Todo2
+pub fn spans_plane(a: Vec2, b: Vec2) -> bool {
+    determinant(a, b).abs() > 1e-6
 }
 
-/// Koordinat target dalam basis terurut (a, b).
-pub fn coordinates_in_basis(_a: Vec2, _b: Vec2, _target: Vec2) -> Option<Vec2> {
-    todo!("Kembalikan None jika kolom dependen, atau selesaikan Bc = target")
+/// Koordinat target dalam basis terurut (a, b) - Todo3
+pub fn coordinates_in_basis(a: Vec2, b: Vec2, target: Vec2) -> Option<Vec2> {
+    if !spans_plane(a, b) {
+        return None;
+    }
+    let det = determinant(a, b);
+    // Aturan Cramer untuk Bc = target (dengan B = [a b])
+    let c1 = (target.x * b.y - target.y * b.x) / det;
+    let c2 = (a.x * target.y - a.y * target.x) / det;
+    Some(Vec2::new(c1, c2))
 }
 
 #[cfg(test)]

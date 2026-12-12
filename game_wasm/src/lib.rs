@@ -103,6 +103,7 @@ pub struct GameEngine {
     inventory_mask: u8,
     bridge_open: bool,
     bridge_build_tick: i32,
+    fall_count: u32,    // Untuk menghitung berapa kali pemain jatuh ke sungai
 }
 
 #[wasm_bindgen]
@@ -124,8 +125,9 @@ impl GameEngine {
             inventory_mask: 0,
             bridge_open,
             bridge_build_tick: if bridge_open { BRIDGE_BUILT_TICK } else { 0 },
+            fall_count: 0,
         };
-        if !engine.player_pos.x.is_finite()
+        if !engine.player_pos.x.is_finite() 
             || !engine.player_pos.y.is_finite()
             || engine.hits_wall(engine.player_pos.x, engine.player_pos.y)
         {
@@ -269,6 +271,11 @@ impl GameEngine {
         }
 
         let mut next = self.player_pos.add(self.player_vel);
+        if self.touches_river(next) {   // Jika pemain jatuh ke sungai, reset ke posisi awal dan hitung jumlah jatuh
+            self.fall_into_river();
+            self.render();
+            return;
+        }
         if self.hits_wall(next.x, self.player_pos.y) {
             self.player_vel.x = 0.0;
             next.x = self.player_pos.x;
@@ -439,6 +446,84 @@ impl GameEngine {
         let y = (self.player_pos.y as i32 + 8 - HEIGHT as i32 / 2)
             .clamp(0, (MAP_ROWS * 16).saturating_sub(HEIGHT) as i32);
         (x, y)
+    }
+}
+
+#[wasm_bindgen]
+impl GameEngine {
+    pub fn get_fall_count(&self) -> u32 {
+        self.fall_count
+    }
+}
+
+impl GameEngine {
+    fn touches_river(&self, pos: Vec2) -> bool {
+        let (min_x, max_x) = (pos.x + 2.0, pos.x + 13.9);
+        let (min_y, max_y) = (pos.y + 2.0, pos.y + 13.9);
+        [(min_x, min_y), (max_x, min_y), (min_x, max_y), (max_x, max_y)]
+            .iter()
+            .any(|&(x, y)| self.tile_at(x, y) == 3)
+    }
+
+    fn fall_into_river(&mut self) {
+        self.player_pos = START;
+        self.player_vel = Vec2::new(0.0, 0.0);
+        self.fall_count += 1;
+    }
+}
+
+#[cfg(test)]
+mod river_tests {
+    use super::*;
+
+    fn hold(e: &mut GameEngine, mask: u8, frames: usize) {
+        e.set_input(mask);
+        for _ in 0..frames {
+            e.update();
+        }
+    }
+
+    /// Tahan tombol sampai jatuh; berhenti tepat di frame jatuh.
+    fn hold_until_fall(e: &mut GameEngine, mask: u8, max: usize) -> bool {
+        e.set_input(mask);
+        for _ in 0..max {
+            e.update();
+            if e.get_fall_count() > 0 {
+                return true;
+            }
+        }
+        false
+    }
+
+    #[test]
+    fn walking_into_the_river_resets_to_start_and_keeps_inventory() {
+        let mut e = GameEngine::new(176.0, 112.0, None);
+        e.load_inventory(&[0, 1]);
+        let mask = e.inventory_mask();
+        assert!(hold_until_fall(&mut e, BTN_UP | BTN_RIGHT, 20));
+        assert_eq!((e.player_pos.x, e.player_pos.y), (START.x, START.y));
+        assert_eq!(e.get_fall_count(), 1);
+        assert_eq!(e.inventory_mask(), mask);
+        assert!(!e.bridge_open());
+    }
+
+    #[test]
+    fn closed_bridge_blocks_but_does_not_drown() {
+        let mut e = GameEngine::new(176.0, 112.0, None);
+        hold(&mut e, BTN_RIGHT, 40);
+        assert_eq!(e.get_fall_count(), 0);
+        assert!(e.player_pos.x < RIVER_COLUMN as f32 * 16.0);
+    }
+
+    #[test]
+    fn stepping_off_an_open_bridge_sideways_drops_into_the_river() {
+        let mut e = GameEngine::new(200.0, 112.0, Some(true));
+        hold(&mut e, BTN_RIGHT, 10);
+        assert_eq!(e.get_fall_count(), 0);
+        let mut e = GameEngine::new(200.0, 112.0, Some(true));
+        assert!(hold_until_fall(&mut e, BTN_UP, 20));
+        assert_eq!((e.player_pos.x, e.player_pos.y), (START.x, START.y));
+        assert!(e.bridge_open());
     }
 }
 
