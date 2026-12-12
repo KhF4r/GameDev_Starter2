@@ -32,7 +32,7 @@ const SIGNPOST_POS: (i32, i32) = (112, 75);
 const BRIDGE_LANDING_X: f32 = (RIVER_COLUMN as f32 - 1.0) * 16.0;
 const BRIDGE_Y: f32 = BRIDGE_ROW as f32 * 16.0;
 const START: Vec2 = Vec2 { x: 32.0, y: 112.0 };
-const TORCH_RADIUS: f32 = 40.0; // [Farras F4] radius cahaya obor (px)
+const TORCH_RADIUS: f32 = 30.0; // [Farras F4] radius cahaya obor (px)
 const MOSS_MONSTER_POSITIONS: [(i32, i32); 3] = [(64, 144), (256, 112), (288, 176)];
 const PICKUP_POSITIONS: [(f32, f32); VECTOR_ITEMS.len()] =
     [(48.0, 96.0), (96.0, 112.0), (128.0, 128.0), (160.0, 112.0)];
