@@ -36,18 +36,45 @@ const MOSS_MONSTER_POSITIONS: [(i32, i32); 3] = [(64, 144), (256, 112), (288, 17
 const PICKUP_POSITIONS: [(f32, f32); VECTOR_ITEMS.len()] =
     [(48.0, 96.0), (96.0, 112.0), (128.0, 128.0), (160.0, 112.0)];
 
-// 0 = Rumput, 1 = Dinding, 2 = Lantai Es
-const MAP: [[u8; 15]; 10] = [
-    [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
-    [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
-    [1, 0, 0, 2, 2, 2, 2, 2, 0, 0, 0, 0, 0, 0, 1],
-    [1, 0, 0, 2, 2, 2, 2, 2, 0, 0, 1, 1, 0, 0, 1],
-    [1, 0, 0, 2, 2, 2, 2, 2, 0, 0, 0, 0, 0, 0, 1],
-    [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
-    [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
-    [1, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
-    [1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],
-    [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],
+// Peta labirin (1 tile = 16 px). 0 = Rumput, 1 = Dinding, 2 = Lantai Es,
+// 3 = Sungai, 4 = Jembatan (diatur di map_tile), 5 = Pintu keluar.
+// MAP       : sisi KIRI,  kolom 0-11  (kolom 12-14 = sungai, diatur di map_tile)
+// MAP_RIGHT : sisi KANAN, kolom 15-22 (indeks array = kolom - 15)
+// Baris 0-14 dipakai; baris 15 dan kolom 0 / 23 dinding otomatis di map_tile.
+const MAP: [[u8; 12]; 15] = [
+    [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],  // baris 0
+    [1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1],  // baris 1
+    [1, 1, 0, 1, 1, 1, 0, 1, 1, 1, 0, 1],  // baris 2
+    [1, 1, 0, 0, 0, 1, 0, 1, 0, 0, 0, 1],  // baris 3
+    [1, 1, 0, 1, 0, 1, 0, 1, 0, 1, 1, 1],  // baris 4
+    [1, 1, 0, 1, 0, 1, 0, 1, 0, 0, 0, 1],  // baris 5
+    [1, 1, 0, 0, 1, 1, 0, 1, 1, 1, 1, 1],  // baris 6
+    [1, 1, 0, 1, 0, 1, 0, 0, 0, 1, 0, 0],  // baris 7
+    [1, 1, 0, 1, 0, 1, 1, 1, 0, 1, 0, 0],  // baris 8
+    [1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1],  // baris 9
+    [1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 1, 1],  // baris 10
+    [1, 1, 0, 0, 0, 1, 0, 0, 0, 0, 0, 1],  // baris 11
+    [1, 1, 0, 1, 1, 1, 0, 1, 1, 1, 0, 1],  // baris 12
+    [1, 1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 1],  // baris 13
+    [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1],  // baris 14
+];
+
+const MAP_RIGHT: [[u8; 8]; 15] = [
+    [1, 1, 1, 1, 1, 1, 1, 1],  // baris 0
+    [1, 0, 0, 0, 0, 0, 0, 0],  // baris 1
+    [1, 0, 1, 1, 1, 1, 1, 0],  // baris 2
+    [1, 0, 1, 0, 0, 0, 1, 0],  // baris 3
+    [1, 0, 1, 0, 1, 0, 1, 0],  // baris 4
+    [1, 0, 0, 0, 1, 0, 1, 0],  // baris 5
+    [1, 0, 1, 1, 1, 0, 1, 0],  // baris 6
+    [0, 0, 0, 0, 1, 0, 1, 0],  // baris 7
+    [0, 0, 1, 1, 1, 0, 1, 0],  // baris 8
+    [1, 0, 1, 0, 0, 0, 1, 0],  // baris 9
+    [1, 0, 1, 0, 1, 1, 1, 1],  // baris 10
+    [1, 0, 1, 0, 0, 0, 0, 0],  // baris 11
+    [1, 0, 1, 1, 1, 1, 1, 0],  // baris 12
+    [1, 0, 0, 0, 0, 0, 1, 5],  // baris 13
+    [1, 1, 1, 1, 1, 1, 1, 1],  // baris 14
 ];
 
 #[allow(dead_code)]
@@ -164,6 +191,11 @@ impl GameEngine {
         self.bridge_open
     }
 
+    /// True jika pemain berdiri di tile pintu keluar (tile 5).
+    pub fn at_exit(&self) -> bool {
+        self.tile_at(self.player_pos.x + 8.0, self.player_pos.y + 8.0) == 5
+    }
+
     pub fn map_id(&self) -> String {
         MAP_ID.to_owned()
     }
@@ -278,8 +310,11 @@ impl GameEngine {
                 3
             };
         }
-        if tx < 14 && ty < 9 {
+        if tx < RIVER_COLUMN {
             return MAP[ty][tx];
+        }
+        if tx >= RIVER_COLUMN + RIVER_WIDTH {
+            return MAP_RIGHT[ty][tx - (RIVER_COLUMN + RIVER_WIDTH)];
         }
         0
     }
@@ -365,6 +400,7 @@ impl GameEngine {
                     1 => [45, 90, 55, 255],
                     2 => [165, 225, 250, 255],
                     3 | 4 => [42, 128, 185, 255],
+                    5 => [255, 215, 0, 255],
                     _ => [130, 200, 100, 255],
                 };
                 self.draw_rect(
@@ -549,5 +585,70 @@ mod bridge_tests {
             assert!(!game.hits_wall(x, y));
             assert!(!PICKUP_POSITIONS.contains(&(x, y)));
         }
+    }
+}
+
+#[cfg(test)]
+mod map_tests {
+    use super::*;
+    use std::collections::VecDeque;
+
+    /// Semua tile yang bisa dicapai dari START saat jembatan terbuka (BFS 4 arah).
+    fn reachable(game: &GameEngine) -> Vec<Vec<bool>> {
+        let mut seen = vec![vec![false; MAP_COLUMNS]; MAP_ROWS];
+        let (sx, sy) = ((START.x / 16.0) as usize, (START.y / 16.0) as usize);
+        let mut queue = VecDeque::from([(sx, sy)]);
+        seen[sy][sx] = true;
+        while let Some((x, y)) = queue.pop_front() {
+            let neighbours = [(x + 1, y), (x.wrapping_sub(1), y), (x, y + 1), (x, y.wrapping_sub(1))];
+            for (nx, ny) in neighbours {
+                if nx < MAP_COLUMNS && ny < MAP_ROWS && !seen[ny][nx] {
+                    let solid = game.is_solid((nx * 16 + 8) as f32, (ny * 16 + 8) as f32);
+                    if !solid {
+                        seen[ny][nx] = true;
+                        queue.push_back((nx, ny));
+                    }
+                }
+            }
+        }
+        seen
+    }
+
+    #[test]
+    fn items_bridge_landing_and_exit_are_reachable() {
+        let game = GameEngine::new(32.0, 112.0, Some(true));
+        let seen = reachable(&game);
+        for &(x, y) in &PICKUP_POSITIONS {
+            assert!(seen[(y / 16.0) as usize][(x / 16.0) as usize], "Item ({x}, {y}) tidak terjangkau");
+        }
+        let exit = (0..MAP_ROWS)
+            .flat_map(|y| (0..MAP_COLUMNS).map(move |x| (x, y)))
+            .find(|&(x, y)| game.map_tile(x, y) == 5)
+            .expect("Peta harus punya tile pintu keluar (5)");
+        assert!(seen[exit.1][exit.0], "Pintu keluar tidak terjangkau");
+    }
+
+    #[test]
+    fn left_side_is_sealed_until_the_bridge_opens() {
+        let game = GameEngine::new(32.0, 112.0, None);
+        let seen = reachable(&game);
+        // Tanpa jembatan, tidak ada tile di kanan sungai yang boleh terjangkau.
+        for y in 0..MAP_ROWS {
+            for x in (RIVER_COLUMN + RIVER_WIDTH)..MAP_COLUMNS {
+                assert!(!seen[y][x], "Tile ({x}, {y}) terjangkau tanpa jembatan");
+            }
+        }
+    }
+
+    #[test]
+    fn right_side_walkable_points_stay_open() {
+        let game = GameEngine::new(32.0, 112.0, Some(true));
+        assert!(!game.hits_wall(208.0, 128.0));
+        for (x, y) in MOSS_MONSTER_POSITIONS {
+            assert!(!game.hits_wall(x as f32, y as f32));
+        }
+        // Posisi lanjut setelah jembatan terbuka
+        let resumed = GameEngine::new(256.0, 112.0, Some(true));
+        assert_eq!(resumed.player_pos, Vec2::new(256.0, 112.0));
     }
 }
